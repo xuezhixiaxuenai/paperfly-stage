@@ -68,3 +68,22 @@ jobs:
             git push origin "HEAD:refs/heads/$br"
             echo "$br 已同步"
           done
+
+      - name: Sync tags
+        if: steps.up.outputs.alive == 'true'
+        run: |
+          set -euo pipefail
+          git fetch --tags --force upstream
+          n=0
+          for t in $(git tag -l); do
+            if ! git ls-remote --exit-code origin "refs/tags/$t" >/dev/null 2>&1; then
+              git push origin "refs/tags/$t" && n=$((n+1)) || echo "  tag $t 推送失败（上游可能改过指向）"
+            fi
+          done
+          echo "新同步 tag：$n 个"
+
+      - name: Mirror upstream releases (APK)
+        if: steps.up.outputs.alive == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/mirror_releases.py
