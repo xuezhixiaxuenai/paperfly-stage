@@ -41,6 +41,10 @@ jobs:
         if: steps.up.outputs.alive == 'true'
         with:
           fetch-depth: 0
+          # GITHUB_TOKEN 不能推 .github/workflows/* 的改动
+          # （上游改过 gitee-release.yml，push 会被拒），所以用带 workflow 权限的 PAT；
+          # secret 没配就退回 GITHUB_TOKEN。
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
 
       - name: Merge upstream main / dev
         if: steps.up.outputs.alive == 'true'
