@@ -68,6 +68,8 @@ jobs:
             git push origin "HEAD:refs/heads/$br"
             echo "$br 已同步"
           done
+          # 后面的步骤要用 main 上的脚本/内容，切回去（循环最后停在 dev）
+          git checkout main
 
       - name: Sync tags
         if: steps.up.outputs.alive == 'true'
