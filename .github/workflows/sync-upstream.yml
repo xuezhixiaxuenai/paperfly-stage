@@ -1,0 +1,70 @@
+name: Sync upstream
+
+on:
+  schedule:
+    # 每 2 小时检查一次上游（UTC 分钟错开，避免整点拥堵）
+    - cron: '17 */2 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check upstream still reachable
+        id: up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/businiaoyo/paperfly-stage)
+          echo "upstream_http=$code"
+          if [ "$code" = "200" ]; then
+            echo "alive=true" >> "$GITHUB_OUTPUT"
+          else
+            # 上游被删 / 转私有 / 不可达时什么都不做。
+            # 本仓库是独立的一份代码，不会跟着消失。
+            echo "upstream 不可用（HTTP $code），跳过同步，本仓库保持原样"
+            echo "alive=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.up.outputs.alive == 'true'
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream main / dev
+        if: steps.up.outputs.alive == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/businiaoyo/paperfly-stage.git 2>/dev/null || true
+          git fetch --no-tags upstream main dev
+
+          for br in main dev; do
+            echo "=== $br ==="
+            if git rev-parse --verify "refs/remotes/origin/$br" >/dev/null 2>&1; then
+              git checkout -B "$br" "origin/$br"
+            else
+              git checkout -B "$br" "upstream/$br"
+            fi
+
+            if git merge-base --is-ancestor "upstream/$br" "HEAD"; then
+              echo "$br 已是最新，跳过"
+              continue
+            fi
+
+            git merge --no-edit "upstream/$br"
+            git push origin "HEAD:refs/heads/$br"
+            echo "$br 已同步"
+          done
