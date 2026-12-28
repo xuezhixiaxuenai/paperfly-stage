@@ -60,7 +60,10 @@ def auth():
 def list_upstream_releases():
     out, page = [], 1
     while True:
-        d = call("%s/repos/%s/releases?per_page=100&page=%d" % (API, UPSTREAM, page))
+        # 带上 token：匿名调 API 只有 60 次/小时（runner 的出口 IP 是共享的，
+        # 夜里就被别人打爆 → 403 rate limit）。GITHUB_TOKEN 读公开仓库没问题。
+        d = call("%s/repos/%s/releases?per_page=100&page=%d" % (API, UPSTREAM, page),
+                 headers=auth())
         out += d
         if len(d) < 100:
             return out
