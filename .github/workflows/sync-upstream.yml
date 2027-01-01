@@ -154,14 +154,18 @@ jobs:
               subject = "纸飞工作台同步失败 #%s" % os.environ.get("GITHUB_RUN_NUMBER", "")
           elif new_rels:
               subject = "纸飞工作台有新版本 %s（已自动同步）" % new_rels[0]
-          else:
+          elif total_commits:
               subject = "纸飞工作台同步了新提交（%d 条）" % total_commits
+          else:
+              subject = "纸飞工作台同步检查完成（没有新内容）"
 
           out = []
-          if status == "success":
-              out.append("上游（businiaoyo/paperfly-stage）有新内容，已自动同步到你的仓库。")
-          else:
+          if status != "success":
               out.append("同步过程中出错了，下面有运行记录可以看详情。")
+          elif not new_rels and total_commits == 0:
+              out.append("检查完成：上游暂时没有新内容。")
+          else:
+              out.append("上游（businiaoyo/paperfly-stage）有新内容，已自动同步到你的仓库。")
           out.append("")
           if new_rels:
               out.append("新版本：%s" % "、".join(new_rels))
