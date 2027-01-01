@@ -70,6 +70,9 @@ jobs:
               continue
             fi
 
+            # 记录这次要合进来的上游提交（邮件里用来说明更新了什么）
+            git log --format='- %s' "HEAD..upstream/$br" > "${RUNNER_TEMP}/new-commits-$br.txt" || true
+
             git merge --no-edit "upstream/$br"
             git push origin "HEAD:refs/heads/$br"
             echo "$br 已同步"
@@ -120,26 +123,59 @@ jobs:
             exit 0
           fi
           python3 - <<'PY'
-          import os, smtplib
+          import glob, os, pathlib, smtplib
           from email.mime.text import MIMEText
           from email.header import Header
 
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           status = os.environ.get("STATUS", "")
-          subject = "paperfly-stage 同步 %s #%s" % (status, os.environ.get("GITHUB_RUN_NUMBER", ""))
-          body = (
-              "paperfly-stage 自动同步：%s\n\n"
-              "触发: %s\n分支: %s\n提交: %s\n\n"
-              "运行: https://github.com/%s/actions/runs/%s\n"
-              "版本: https://github.com/%s/releases\n"
-          ) % (
-              status,
-              os.environ.get("GITHUB_EVENT_NAME", ""),
-              os.environ.get("GITHUB_REF_NAME", ""),
-              os.environ.get("GITHUB_SHA", "")[:8],
-              repo, run_id, repo,
-          )
+
+          # 这次新镜像的版本（mirror_releases.py 写的）
+          new_rels = []
+          p = pathlib.Path("new_releases.txt")
+          if p.exists():
+              new_rels = [x.strip() for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+          # 这次合并进来的上游提交（merge 步骤写到 RUNNER_TEMP）
+          sections = []
+          total_commits = 0
+          for f in sorted(glob.glob(os.path.join(os.environ.get("RUNNER_TEMP", "."), "new-commits-*.txt"))):
+              items = [x.strip() for x in pathlib.Path(f).read_text(encoding="utf-8").splitlines() if x.strip()]
+              if not items:
+                  continue
+              br = os.path.basename(f)[len("new-commits-"):-4]
+              total_commits += len(items)
+              shown = items[:8]
+              more = "  （……共 %d 条）" % len(items) if len(items) > len(shown) else ""
+              sections.append("【%s 分支】\n  %s%s" % (br, "\n  ".join(shown), ("\n" + more) if more else ""))
+
+          if status != "success":
+              subject = "纸飞工作台同步失败 #%s" % os.environ.get("GITHUB_RUN_NUMBER", "")
+          elif new_rels:
+              subject = "纸飞工作台有新版本 %s（已自动同步）" % new_rels[0]
+          else:
+              subject = "纸飞工作台同步了新提交（%d 条）" % total_commits
+
+          out = []
+          if status == "success":
+              out.append("上游（businiaoyo/paperfly-stage）有新内容，已自动同步到你的仓库。")
+          else:
+              out.append("同步过程中出错了，下面有运行记录可以看详情。")
+          out.append("")
+          if new_rels:
+              out.append("新版本：%s" % "、".join(new_rels))
+              out.append("  APK 已下载好，放在你的 Releases：")
+              out.append("  https://github.com/%s/releases" % repo)
+              out.append("")
+          if sections:
+              out.append("上游更新了这些提交：")
+              out.extend(sections)
+              out.append("")
+          out.append("你的仓库：https://github.com/%s" % repo)
+          out.append("运行记录：https://github.com/%s/actions/runs/%s" % (repo, run_id))
+          body = "\n".join(out) + "\n"
+
           msg = MIMEText(body, "plain", "utf-8")
           msg["Subject"] = Header(subject, "utf-8")
           msg["From"] = os.environ["QQ_EMAIL"]
@@ -149,5 +185,6 @@ jobs:
           s.send_message(msg)
           s.quit()
           print("邮件已发送")
+          print(subject)
           print(body)
           PY

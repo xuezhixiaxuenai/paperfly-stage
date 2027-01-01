@@ -98,6 +98,7 @@ def main():
     todo = [r for r in ups if r["tag_name"] not in have]
     print("上游 release %d 个，本仓库已有 %d 个，待搬 %d 个" % (len(ups), len(have), len(todo)))
     created = 0
+    new_tags = []
     for r in todo:
         tag = r["tag_name"]
         payload = {
@@ -129,9 +130,14 @@ def main():
                 fail_assets += 1
                 print("  [失败] 上传资产 %s/%s: %s" % (tag, name, e))
         created += 1
+        new_tags.append(tag)
         if fail_assets:
             print("  !! %s 有 %d 个资产没传上" % (tag, fail_assets))
     print("完成：新建 %d 个 release" % created)
+    if new_tags:
+        # 供邮件通知读取：这次新增了哪些版本
+        with open("new_releases.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(new_tags) + "\n")
 
 
 if __name__ == "__main__":
